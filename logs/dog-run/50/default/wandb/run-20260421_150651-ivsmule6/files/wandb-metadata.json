@@ -1,0 +1,151 @@
+{
+    "os": "Linux-6.17.0-20-generic-x86_64-with-glibc2.39",
+    "python": "3.9.23",
+    "heartbeatAt": "2026-04-21T06:06:52.414660",
+    "startedAt": "2026-04-21T06:06:51.534741",
+    "docker": null,
+    "cuda": null,
+    "args": [
+        "task=dog-run",
+        "steps=1000000"
+    ],
+    "state": "running",
+    "program": "/home/sjw00310/Desktop/tdmpc2/./tdmpc2/train.py",
+    "codePathLocal": null,
+    "codePath": "tdmpc2/train.py",
+    "git": {
+        "remote": "https://github.com/nicklashansen/tdmpc2.git",
+        "commit": "8bbc14ebabdb32ea7ada5c801dc525d0dc73bafe"
+    },
+    "email": null,
+    "root": "/home/sjw00310/Desktop/tdmpc2",
+    "host": "sjw00310-B860M-DS3H",
+    "username": "sjw00310",
+    "executable": "/home/sjw00310/miniconda3/envs/tdmpc2/bin/python",
+    "cpu_count": 20,
+    "cpu_count_logical": 20,
+    "cpu_freq": {
+        "current": 2844.66325,
+        "min": 800.0,
+        "max": 4930.0
+    },
+    "cpu_freq_per_core": [
+        {
+            "current": 5356.073,
+            "min": 800.0,
+            "max": 5400.0
+        },
+        {
+            "current": 5160.521,
+            "min": 800.0,
+            "max": 5400.0
+        },
+        {
+            "current": 2449.864,
+            "min": 800.0,
+            "max": 5400.0
+        },
+        {
+            "current": 890.496,
+            "min": 800.0,
+            "max": 5400.0
+        },
+        {
+            "current": 4399.603,
+            "min": 800.0,
+            "max": 5500.0
+        },
+        {
+            "current": 800.0,
+            "min": 800.0,
+            "max": 5400.0
+        },
+        {
+            "current": 2866.432,
+            "min": 800.0,
+            "max": 5500.0
+        },
+        {
+            "current": 1002.777,
+            "min": 800.0,
+            "max": 5400.0
+        },
+        {
+            "current": 800.0,
+            "min": 800.0,
+            "max": 4600.0
+        },
+        {
+            "current": 800.0,
+            "min": 800.0,
+            "max": 4600.0
+        },
+        {
+            "current": 4601.251,
+            "min": 800.0,
+            "max": 4600.0
+        },
+        {
+            "current": 4557.339,
+            "min": 800.0,
+            "max": 4600.0
+        },
+        {
+            "current": 800.0,
+            "min": 800.0,
+            "max": 4600.0
+        },
+        {
+            "current": 4599.623,
+            "min": 800.0,
+            "max": 4600.0
+        },
+        {
+            "current": 4620.964,
+            "min": 800.0,
+            "max": 4600.0
+        },
+        {
+            "current": 800.0,
+            "min": 800.0,
+            "max": 4600.0
+        },
+        {
+            "current": 4601.309,
+            "min": 800.0,
+            "max": 4600.0
+        },
+        {
+            "current": 4626.5,
+            "min": 800.0,
+            "max": 4600.0
+        },
+        {
+            "current": 800.0,
+            "min": 800.0,
+            "max": 4600.0
+        },
+        {
+            "current": 1979.761,
+            "min": 800.0,
+            "max": 4600.0
+        }
+    ],
+    "disk": {
+        "/": {
+            "total": 479.5449676513672,
+            "used": 121.47213745117188
+        }
+    },
+    "gpu": "NVIDIA GeForce RTX 5070",
+    "gpu_count": 1,
+    "gpu_devices": [
+        {
+            "name": "NVIDIA GeForce RTX 5070",
+            "memory_total": 12820938752
+        }
+    ],
+    "memory": {
+        "total": 15.094627380371094
+    }
+}

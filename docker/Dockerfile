@@ -45,5 +45,19 @@ RUN echo "cd /root" >> /root/.bashrc
 # image does not include metaworld, maniskill, myosuite
 # these can be installed separately; see environment.yaml for details
 
+# 유저 관련 변수 설정
+ARG USER=jinwoo
+ARG UID=1000
+ARG GID=1000
+
+# 1. 유저 및 그룹 생성
+# 2. sudo 설치 및 유저에게 sudo 권한 부여 (비밀번호는 설정)
+RUN groupadd -g $GID $USER && \useradd -m -u $UID -g $GID -s /bin/bash $USER && \
+    echo "$USER ALL=(ALL)NOPASSWD:ALL" >> /etc/sudoers
+
+# 기본 유저 전환
+USER $USER
+WORKDIR /home/$USER
+
 # success!
 RUN echo "Successfully built TD-MPC2 Docker image!"

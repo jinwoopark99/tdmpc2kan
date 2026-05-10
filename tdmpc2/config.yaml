@@ -2,7 +2,7 @@ defaults:
     - override hydra/launcher: submitit_local
 
 # environment
-task: dog-run
+task: ???
 obs: state
 episodic: false
 
@@ -51,6 +51,8 @@ num_bins: 101
 vmin: -10
 vmax: +10
 
+
+
 # architecture
 model_size: ???
 num_enc_layers: 2
@@ -63,15 +65,35 @@ num_q: 5
 dropout: 0.01
 simnorm_dim: 8
 
+# KAN hidden dim
+kan_dim: 128
+
+# All_KAN
+All_KAN: False
+latent_kan_dim : 64
+
+# layers
+encoder: kan
+enc_kan_dim: 64
+num_enc_kan_layers : 2
+
+# choose mlp or kan
+dynamics: mlp
+Q : mlp
+reward: kan
+pi: kan
+termin : mlp
+
 # logging
-wandb_project: ???
-wandb_entity: ???
+wandb_project: TDMPC2-KAN
+wandb_entity: jinwoo99-postech
 wandb_silent: false
 enable_wandb: true
 save_csv: true
 
-# misc
-compile: true
+# misc : Miscellaneous(기타/잡다한)
+# if you mix the kan with mlp, then it is good to turn off the compile config.
+compile: false
 save_video: true
 save_agent: true
 seed: 1

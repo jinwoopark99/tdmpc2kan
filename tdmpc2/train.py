@@ -23,6 +23,7 @@ torch.backends.cudnn.benchmark = True
 torch.set_float32_matmul_precision('high')
 
 
+
 @hydra.main(config_name='config', config_path='.')
 def train(cfg: dict):
 	"""
@@ -43,6 +44,8 @@ def train(cfg: dict):
 		$ python train.py task=dog-run steps=7000000
 	```
 	"""
+	
+	
 	assert torch.cuda.is_available()
 	assert cfg.steps > 0, 'Must train for at least 1 step.'
 	cfg = parse_cfg(cfg)

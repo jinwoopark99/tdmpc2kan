@@ -8,6 +8,7 @@ from tensordict import TensorDict
 from tensordict.nn import TensorDictParams
 
 
+
 class WorldModel(nn.Module):
 	"""
 	TD-MPC2 implicit world model architecture.
@@ -16,42 +17,113 @@ class WorldModel(nn.Module):
 
 	def __init__(self, cfg):
 		super().__init__()
+		
 		self.cfg = cfg
 		if cfg.multitask:
 			self._task_emb = nn.Embedding(len(cfg.tasks), cfg.task_dim, max_norm=1)
 			self.register_buffer("_action_masks", torch.zeros(len(cfg.tasks), cfg.action_dim))
 			for i in range(len(cfg.tasks)):
 				self._action_masks[i, :cfg.action_dims[i]] = 1.
+		
+		# Encoder
 		self._encoder = layers.enc(cfg)
-		self._dynamics = layers.mlp(cfg.latent_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.mlp_dim], cfg.latent_dim, act=layers.SimNorm(cfg))
-		self._reward = layers.mlp(cfg.latent_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.mlp_dim], max(cfg.num_bins, 1))
-		self._termination = layers.mlp(cfg.latent_dim + cfg.task_dim, 2*[cfg.mlp_dim], 1) if cfg.episodic else None
-		self._pi = layers.mlp(cfg.latent_dim + cfg.task_dim, 2*[cfg.mlp_dim], 2*cfg.action_dim)
-		self._Qs = layers.Ensemble([layers.mlp(cfg.latent_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.mlp_dim], max(cfg.num_bins, 1), dropout=cfg.dropout) for _ in range(cfg.num_q)])
+
+		if cfg.Q == 'kan':
+			if cfg.compile is True:
+				print("Warning: Mixing MLP with KAN may not support torch.compile. Automatically disabling compilation.")
+				cfg.compile = False
+
+			if cfg.All_KAN is True:
+				self._Qs = layers.KANEnsemble([layers.kan(cfg.latent_kan_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.kan_dim], max(cfg.num_bins, 1)) for _ in range(cfg.num_q)])
+			else:
+				self._Qs = layers.KANEnsemble([layers.kan(cfg.latent_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.kan_dim], max(cfg.num_bins, 1)) for _ in range(cfg.num_q)])
+		else:
+			self._Qs = layers.Ensemble([layers.mlp(cfg.latent_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.mlp_dim], max(cfg.num_bins, 1), dropout=cfg.dropout) for _ in range(cfg.num_q)])
+			
+		# Dynamics
+		if cfg.dynamics == 'kan':
+
+			if cfg.All_KAN is True:
+				self._dynamics = layers.kan(cfg.latent_kan_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.kan_dim], cfg.latent_kan_dim)
+			else:
+				self._dynamics = layers.kan(cfg.latent_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.kan_dim], cfg.latent_dim)
+		else:
+			self._dynamics = layers.mlp(cfg.latent_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.mlp_dim], cfg.latent_dim, act=layers.SimNorm(cfg))
+		
+		# Reward
+		if cfg.reward == 'kan':
+			
+			if cfg.All_KAN is True:
+				self._reward = layers.kan(cfg.latent_kan_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.kan_dim], max(cfg.num_bins, 1))
+			else:
+				self._reward = layers.kan(cfg.latent_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.kan_dim], max(cfg.num_bins, 1))
+		else:
+			self._reward = layers.mlp(cfg.latent_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.mlp_dim], max(cfg.num_bins, 1))
+			
+		# PI
+		if cfg.pi == 'kan':
+			
+			if cfg.All_KAN is True:
+				self._pi = layers.kan(cfg.latent_kan_dim + cfg.task_dim, 2*[cfg.kan_dim], 2*cfg.action_dim)
+			else:
+				self._pi = layers.kan(cfg.latent_dim + cfg.task_dim, 2*[cfg.kan_dim], 2*cfg.action_dim)
+		else:
+			self._pi = layers.mlp(cfg.latent_dim + cfg.task_dim, 2*[cfg.mlp_dim], 2*cfg.action_dim)
+
+		# Terminate
+		if cfg.termin == 'kan':
+			
+			if cfg.All_KAN is True:
+				self._termination = layers.kan(cfg.latent_kan_dim + cfg.task_dim, 2*[cfg.kan_dim], 1) if cfg.episodic else None
+			else:
+				self._termination = layers.kan(cfg.latent_dim + cfg.task_dim, 2*[cfg.kan_dim], 1) if cfg.episodic else None
+		else:
+			self._termination = layers.mlp(cfg.latent_dim + cfg.task_dim, 2*[cfg.mlp_dim], 1) if cfg.episodic else None
+			
+		
 		self.apply(init.weight_init)
-		init.zero_([self._reward[-1].weight, self._Qs.params["2", "weight"]])
+
+		if cfg.Q =='mlp':
+			init.zero_(self._Qs.params["2", "weight"])
+
+		if cfg.reward=='mlp':
+			init.zero_(self._reward[-1].weight)
 
 		self.register_buffer("log_std_min", torch.tensor(cfg.log_std_min))
 		self.register_buffer("log_std_dif", torch.tensor(cfg.log_std_max) - self.log_std_min)
 		self.init()
 
 	def init(self):
-		# Create params
-		self._detach_Qs_params = TensorDictParams(self._Qs.params.data, no_convert=True)
-		self._target_Qs_params = TensorDictParams(self._Qs.params.data.clone(), no_convert=True)
-
-		# Create modules
-		with self._detach_Qs_params.data.to("meta").to_module(self._Qs.module):
+		
+		# Q value Ensemble
+		if self.cfg.Q =='kan':
 			self._detach_Qs = deepcopy(self._Qs)
 			self._target_Qs = deepcopy(self._Qs)
 
-		# Assign params to modules
-		# We do this strange assignment to avoid having duplicated tensors in the state-dict -- working on a better API for this
-		delattr(self._detach_Qs, "params")
-		self._detach_Qs.__dict__["params"] = self._detach_Qs_params
-		delattr(self._target_Qs, "params")
-		self._target_Qs.__dict__["params"] = self._target_Qs_params
+		else:
+			# TensorDictParams : Q 앙상블 최적 연산 목적
+			# self._Qs.params: 기본적으로 PyTorch 모듈은 자신의 가중치를 self.parameters()로 관리하지만, TD-MPC2는 이를 TensorDict 형식의 params 속성으로 관리
+			# TensorDictParams(...): 이 객체는 모든 앙상블(num_q개)의 가중치를 하나의 거대한 텐서 메모리로 묶음
+			# delattr & __dict__: 모델(_detach_Qs)이 원래 가지고 있던 가중치 저장소(상속받은 params)를 지워버리고, 우리가 만든 외부 텐서 저장소(self._detach_Qs_params)를 강제로 끼워 넣음
+			
+			# Create params
+			self._detach_Qs_params = TensorDictParams(self._Qs.params.data, no_convert=True)
+			self._target_Qs_params = TensorDictParams(self._Qs.params.data.clone(), no_convert=True)
 
+			# Create modules
+			with self._detach_Qs_params.data.to("meta").to_module(self._Qs.module):
+				self._detach_Qs = deepcopy(self._Qs)
+				self._target_Qs = deepcopy(self._Qs)
+
+			# Assign params to modules
+			# We do this strange assignment to avoid having duplicated tensors in the state-dict -- working on a better API for this
+			delattr(self._detach_Qs, "params")
+			self._detach_Qs.__dict__["params"] = self._detach_Qs_params
+			delattr(self._target_Qs, "params")
+			self._target_Qs.__dict__["params"] = self._target_Qs_params
+
+	# Python의 Magic Method 중 하나로, 객체를 문자열로 표현할 때 호출
+	# 모델 객체를 출력하거나 로그에 기록할 때 이 모델이 어떤 구조로 되어 있는지 한눈에 보여주는 요약 정보를 만드는 역할
 	def __repr__(self):
 		repr = 'TD-MPC2 World Model\n'
 		modules = ['Encoder', 'Dynamics', 'Reward', 'Termination', 'Policy prior', 'Q-functions']
@@ -62,6 +134,12 @@ class WorldModel(nn.Module):
 		repr += "Learnable parameters: {:,}".format(self.total_params)
 		return repr
 
+	# @property: model.total_params()처럼 함수를 호출할 필요 없이, model.total_params라고 쓰기만 하면 바로 값이 계산되어 나옴
+	# self.parameters(): 모델 내의 모든 가중치(weight)와 편향(bias) 텐서들을 가져옴
+	# if p.requires_grad: 학습이 가능한(gradient 업데이트가 필요한) 파라미터만 골라냄 (학습을 고정시킨 모듈은 여기서 제외)
+	# p.numel(): 파라미터 텐서 안에 들어있는 요소(element)의 총 개수를 반환 (예: 3x4 행렬이라면 12개)
+ 	# sum(...): 이 모든 개수를 합산
+	# 모델 규모 확인 목적
 	@property
 	def total_params(self):
 		return sum(p.numel() for p in self.parameters() if p.requires_grad)
@@ -83,7 +161,13 @@ class WorldModel(nn.Module):
 		"""
 		Soft-update target Q-networks using Polyak averaging.
 		"""
-		self._target_Qs_params.lerp_(self._detach_Qs_params, self.cfg.tau)
+		if self.cfg.Q =='kan':
+			# KAN 모드: nn.ModuleList를 순회하며 수동 업데이트
+			for target_param, source_param in zip(self._target_Qs.parameters(),self._Qs.parameters()):
+				target_param.data.lerp_(source_param.data,self.cfg.tau)
+		else:
+			# 기존 MLP 모드: TensorDict 방식 그대로 사용
+			self._target_Qs_params.lerp_(self._detach_Qs_params, self.cfg.tau)
 
 	def task_emb(self, x, task):
 		"""
@@ -209,7 +293,13 @@ class WorldModel(nn.Module):
 		if return_type == 'all':
 			return out
 
+		# 앙상블(예: 5개 모델) 중에서 무작위로 2개의 모델을 선택,
+		# 매번 다른 모델 조합을 사용하여 과적합을 방지하고, 보수적인 가치 평가를 하기 위한 TD-MPC2의 전략
+		# Random Permutation(무작위 순열)
 		qidx = torch.randperm(self.cfg.num_q, device=out.device)[:2]
+		
+		# TD-MPC2는 Q값을 직접 출력하는 대신 Two-hot 분포를 사용하여 확률적 분포로 값을 예측
+		# two_hot_inv는 이 확률 분포를 다시 실제 스칼라 Q값으로 변환(Inversion)하는 함수
 		Q = math.two_hot_inv(out[qidx], self.cfg)
 		if return_type == "min":
 			return Q.min(0).values

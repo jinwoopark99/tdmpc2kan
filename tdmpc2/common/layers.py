@@ -4,15 +4,44 @@ import torch.nn.functional as F
 from tensordict import from_modules
 from copy import deepcopy
 
+from .lib.efficient_kan.src.efficient_kan import KAN
 
+class KANEnsemble(nn.Module):
+    """
+    KAN 모델을 위한 앙상블 클래스.
+    vmap 대신 nn.ModuleList를 사용하여 호환성 문제를 방지.
+    """
+    def __init__(self, modules):
+        super().__init__()
+        # KAN 모듈들을 리스트로 관리
+        self.ensemble = nn.ModuleList(modules)
+        self._n = len(modules)
+
+	# 모델 객체가 생성된 후 len()을 호출하면 내부적으로 __len__이 실행
+    def __len__(self):
+        return self._n
+
+    def forward(self, x):
+        # 앙상블 내부의 모든 KAN 모델에 x를 통과시킴.
+        # 출력값들을 묶어서 리턴.
+        # 출력 형태: [num_q, batch_size, output_dim]
+        return torch.stack([m(x) for m in self.ensemble], dim=0)
+
+    def __repr__(self):
+        return f'KAN Ensemble ({len(self)} models)'
+
+# TensorDict 라이브러리의 핵심 기능을 사용하여, 앙상블(Ensemble) 모델을 극도로 빠르게 연산하기 위한 벡터화(Vectorized) 래퍼
+# 일반적인 앙상블이 for 루프를 돌며 $N$개의 모델을 순차적으로 호출한다면, 이 클래스는 N개의 모델을 마치 하나의 거대한 모델인 것처럼 GPU 메모리에 묶어서 병렬로 실행
 class Ensemble(nn.Module):
 	"""
 	Vectorized ensemble of modules.
 	"""
-
 	def __init__(self, modules, **kwargs):
 		super().__init__()
 		# combine_state_for_ensemble causes graph breaks
+		
+		# from_modules: 리스트로 들어온 여러 개의 모델(modules)이 가진 모든 파라미터를 단일 TensorDict 객체(메모리 블록)로 통합
+		# self.params는 앙상블 개수(num_q)만큼의 가중치를 한 번에 담고 있는 컨테이너가 됨
 		self.params = from_modules(*modules, as_module=True)
 		with self.params[0].data.to("meta").to_module(modules[0]):
 			self.module = deepcopy(modules[0])
@@ -26,7 +55,14 @@ class Ensemble(nn.Module):
 		with params.to_module(self.module):
 			return self.module(*args, **kwargs)
 
+	# pytorch에서 model.forward(x)라고 직접 호출하는 대신 model(x) 
+	# nn.Module 클래스 안에는 __call__이라는 특별한 메서드가 정의
 	def forward(self, *args, **kwargs):
+		# vmap (Vectorized Map)은 PyTorch의 고성능 병렬 연산 도구
+		# for 루프 없이 한 번의 GPU 커널 호출로 모든 앙상블 모델의 출력을 동시에 계산. 속도가 비약적으로 빠름
+		# torch.vmap은 함수를 입력받아서, 그 함수를 벡터화해서 실행할 수 있는 새로운 함수를 반환하는 고차 함수
+		# (0, None)은 첫 번째 인자인 params는 앙상블 차원(0번 차원)으로 펼쳐서 병렬 처리하고, 
+		# 나머지 인자(*args)는 모든 앙상블 모델에 동일하게(None) 전달하라는 의미
 		return torch.vmap(self._call, (0, None), randomness="different")(self.params, *args, **kwargs)
 
 	def __repr__(self):
@@ -133,6 +169,19 @@ def mlp(in_dim, mlp_dims, out_dim, act=None, dropout=0.):
 	return nn.Sequential(*mlp)
 
 
+def kan(in_dim, kan_dims, out_dim):
+    """
+    kan_dims: int or list (ex: 32 or [32, 32])
+    """
+    if isinstance(kan_dims, int):
+        dims = [in_dim, kan_dims, out_dim]
+    else:
+        dims = [in_dim] + kan_dims + [out_dim]
+    
+    return nn.Sequential(KAN(dims))
+
+
+
 def conv(in_shape, num_channels, act=None):
 	"""
 	Basic convolutional encoder for TD-MPC2 with raw image observations.
@@ -156,7 +205,17 @@ def enc(cfg, out={}):
 	"""
 	for k in cfg.obs_shape.keys():
 		if k == 'state':
-			out[k] = mlp(cfg.obs_shape[k][0] + cfg.task_dim, max(cfg.num_enc_layers-1, 1)*[cfg.enc_dim], cfg.latent_dim, act=SimNorm(cfg))
+			
+			if cfg.encoder == 'kan':
+
+				if cfg.All_KAN is True:
+					out[k] = kan(cfg.obs_shape[k][0] + cfg.task_dim, max(cfg.num_enc_kan_layers-1, 1)*[cfg.enc_kan_dim], cfg.latent_kan_dim)
+				else:
+					out[k] = kan(cfg.obs_shape[k][0] + cfg.task_dim, max(cfg.num_enc_kan_layers-1, 1)*[cfg.enc_kan_dim], cfg.latent_dim)
+
+			else:
+				out[k] = mlp(cfg.obs_shape[k][0] + cfg.task_dim, max(cfg.num_enc_layers-1, 1)*[cfg.enc_dim], cfg.latent_dim, act=SimNorm(cfg))
+
 		elif k == 'rgb':
 			out[k] = conv(cfg.obs_shape[k], cfg.num_channels, act=SimNorm(cfg))
 		else:
