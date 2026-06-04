@@ -181,8 +181,8 @@ class KANLinear(torch.nn.Module):
         x = x.reshape(-1, self.in_features)
         
         # 샘플별 정규화
-        max_val = x.abs().max(dim=1, keepdim=True)[0]
-        x = x / (max_val + 1e-6)
+        # max_val = x.abs().max(dim=1, keepdim=True)[0]
+        # x = x / (max_val + 1e-6)
 
         base_output = F.linear(self.base_activation(x), self.base_weight)
         spline_output = F.linear(
@@ -274,11 +274,11 @@ class KAN(torch.nn.Module):
     def __init__(
         self,
         layers_hidden, # 신경망의 층(Layer) 구조를 정의
-        grid_size=5, # 활성화 함수를 근사하기 위한 그리드(격자)의 개수
+        grid_size=3, # originally 5 # 활성화 함수를 근사하기 위한 그리드(격자)의 개수
         spline_order=3, # 스플라인(Spline) 함수의 차수
         scale_noise=0.1,
         scale_base=1.0,
-        scale_spline=1.0,
+        scale_spline=0.1, # originally 1.0
         base_activation=torch.nn.SiLU, # f(x) = base(x) + spline(x) 구조, 이때 기본 함수(base)로 사용할 활성화 함수를 지정
         grid_eps=0.02,
         grid_range=[-1, 1], # 스플라인이 적용될 데이터의 범위

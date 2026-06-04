@@ -12,14 +12,14 @@ eval_episodes: 10
 eval_freq: 50000
 
 # training
-steps: 10_000_000
+steps: 1_000_000
 batch_size: 256
 reward_coef: 0.1
 value_coef: 0.1
 termination_coef: 1
 consistency_coef: 20
 rho: 0.5
-lr: 3e-4
+lr: 1e-4
 enc_lr_scale: 0.3
 grad_clip_norm: 20
 tau: 0.01
@@ -32,7 +32,7 @@ data_dir: ???
 
 # planning
 mpc: true
-iterations: 6
+iterations: 8 # Use 8 for more than 20 dimnesions actions
 num_samples: 512
 num_elites: 64
 num_pi_trajs: 24
@@ -66,22 +66,22 @@ dropout: 0.01
 simnorm_dim: 8
 
 # KAN hidden dim
-kan_dim: 128
+kan_dim: 64
 
 # All_KAN
 All_KAN: False
 latent_kan_dim : 64
 
 # layers
-encoder: kan
+encoder: mlp
 enc_kan_dim: 64
 num_enc_kan_layers : 2
 
 # choose mlp or kan
 dynamics: mlp
 Q : mlp
-reward: kan
-pi: kan
+reward: mlp
+pi: mlp
 termin : mlp
 
 # logging
@@ -93,10 +93,10 @@ save_csv: true
 
 # misc : Miscellaneous(기타/잡다한)
 # if you mix the kan with mlp, then it is good to turn off the compile config.
-compile: false
+compile: true
 save_video: true
 save_agent: true
-seed: 1
+seed: 3
 
 # convenience
 work_dir: ???
