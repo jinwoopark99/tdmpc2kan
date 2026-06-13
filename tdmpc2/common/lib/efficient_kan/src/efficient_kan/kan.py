@@ -181,8 +181,8 @@ class KANLinear(torch.nn.Module):
         x = x.reshape(-1, self.in_features)
         
         # 샘플별 정규화
-        max_val = x.abs().max(dim=1, keepdim=True)[0]
-        x = x / (max_val + 1e-6)
+        # max_val = x.abs().max(dim=1, keepdim=True)[0]
+        # x = x / (max_val + 1e-6)
 
         base_output = F.linear(self.base_activation(x), self.base_weight)
         spline_output = F.linear(

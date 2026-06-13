@@ -32,7 +32,7 @@ data_dir: ???
 
 # planning
 mpc: true
-iterations: 6
+iterations: 8
 num_samples: 512
 num_elites: 64
 num_pi_trajs: 24
@@ -77,12 +77,15 @@ encoder: kan
 enc_kan_dim: 64
 num_enc_kan_layers : 2
 
-# choose mlp or kan
+# choose mlp, kan, or dplr (for Q)
 dynamics: mlp
 Q : mlp
 reward: kan
 pi: kan
 termin : mlp
+
+# DPLR Q head settings (only used when Q=dplr)
+dplr_rank: 16
 
 # logging
 wandb_project: TDMPC2-KAN
@@ -93,7 +96,7 @@ save_csv: true
 
 # misc : Miscellaneous(기타/잡다한)
 # if you mix the kan with mlp, then it is good to turn off the compile config.
-compile: false
+compile: true
 save_video: true
 save_agent: true
 seed: 1

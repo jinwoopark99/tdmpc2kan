@@ -4,6 +4,7 @@ import torch
 import torch.nn as nn
 
 from common import layers, math, init
+from common.spectral_value import DPLRQEnsemble
 from tensordict import TensorDict
 from tensordict.nn import TensorDictParams
 
@@ -37,6 +38,20 @@ class WorldModel(nn.Module):
 				self._Qs = layers.KANEnsemble([layers.kan(cfg.latent_kan_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.kan_dim], max(cfg.num_bins, 1)) for _ in range(cfg.num_q)])
 			else:
 				self._Qs = layers.KANEnsemble([layers.kan(cfg.latent_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.kan_dim], max(cfg.num_bins, 1)) for _ in range(cfg.num_q)])
+		elif cfg.Q == 'dplr':
+			if cfg.compile is True:
+				print("Warning: DPLR Q head uses linalg.solve; disabling torch.compile.")
+				cfg.compile = False
+			in_dim = cfg.latent_dim + cfg.action_dim + cfg.task_dim
+			self._Qs = DPLRQEnsemble(
+				num_q      = cfg.num_q,
+				in_dim     = in_dim,
+				feature_dim = cfg.latent_dim,
+				num_bins   = max(cfg.num_bins, 1),
+				rank       = cfg.dplr_rank,
+				gamma      = self._get_gamma(cfg),
+				dropout    = cfg.dropout,
+			)
 		else:
 			self._Qs = layers.Ensemble([layers.mlp(cfg.latent_dim + cfg.action_dim + cfg.task_dim, 2*[cfg.mlp_dim], max(cfg.num_bins, 1), dropout=cfg.dropout) for _ in range(cfg.num_q)])
 			
@@ -83,20 +98,28 @@ class WorldModel(nn.Module):
 		
 		self.apply(init.weight_init)
 
-		if cfg.Q =='mlp':
+		if cfg.Q == 'mlp':
 			init.zero_(self._Qs.params["2", "weight"])
 
-		if cfg.reward=='mlp':
+		if cfg.reward == 'mlp':
 			init.zero_(self._reward[-1].weight)
 
 		self.register_buffer("log_std_min", torch.tensor(cfg.log_std_min))
 		self.register_buffer("log_std_dif", torch.tensor(cfg.log_std_max) - self.log_std_min)
 		self.init()
 
+	@staticmethod
+	def _get_gamma(cfg) -> float:
+		"""Compute the discount factor from config (mirrors TDMPC2._get_discount)."""
+		ep_len = getattr(cfg, 'episode_length', 500)
+		frac = ep_len / cfg.discount_denom
+		gamma = min(max((frac - 1) / frac, cfg.discount_min), cfg.discount_max)
+		return float(gamma)
+
 	def init(self):
-		
+
 		# Q value Ensemble
-		if self.cfg.Q =='kan':
+		if self.cfg.Q in ('kan', 'dplr'):
 			self._detach_Qs = deepcopy(self._Qs)
 			self._target_Qs = deepcopy(self._Qs)
 
@@ -161,12 +184,10 @@ class WorldModel(nn.Module):
 		"""
 		Soft-update target Q-networks using Polyak averaging.
 		"""
-		if self.cfg.Q =='kan':
-			# KAN 모드: nn.ModuleList를 순회하며 수동 업데이트
-			for target_param, source_param in zip(self._target_Qs.parameters(),self._Qs.parameters()):
-				target_param.data.lerp_(source_param.data,self.cfg.tau)
+		if self.cfg.Q in ('kan', 'dplr'):
+			for target_param, source_param in zip(self._target_Qs.parameters(), self._Qs.parameters()):
+				target_param.data.lerp_(source_param.data, self.cfg.tau)
 		else:
-			# 기존 MLP 모드: TensorDict 방식 그대로 사용
 			self._target_Qs_params.lerp_(self._detach_Qs_params, self.cfg.tau)
 
 	def task_emb(self, x, task):
